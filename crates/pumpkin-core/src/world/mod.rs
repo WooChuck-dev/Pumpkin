@@ -4794,11 +4794,17 @@ impl World {
                     java_client.send_packet_now(data).await;
                 }
             }
-            // The stonecutter list is not part of the recipe book, so it is always sent. It is built
-            // from the recipes as they are now, so a reload during the sends above is not overwritten.
-            let dynamic_recipes = server.recipe_manager.get_dynamic_recipes();
-            if let Some(data) = java_client.stonecutter_recipes_packet(&dynamic_recipes) {
-                java_client.send_packet_now(data).await;
+            // The stonecutter list is not part of the recipe book, so it is always sent. A reload
+            // during the sends broadcasts its own list, which an older snapshot must not replace.
+            loop {
+                let generation = server.recipe_manager.generation();
+                let dynamic_recipes = server.recipe_manager.get_dynamic_recipes();
+                if let Some(data) = java_client.stonecutter_recipes_packet(&dynamic_recipes) {
+                    java_client.send_packet_now(data).await;
+                }
+                if generation == server.recipe_manager.generation() {
+                    break;
+                }
             }
         }
         self.announce_player_join(player, server).await;
