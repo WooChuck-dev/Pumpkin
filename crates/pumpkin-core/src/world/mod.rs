@@ -4796,7 +4796,8 @@ impl World {
             }
             // The stonecutter list is not part of the recipe book, so it is always sent. A reload
             // during the sends broadcasts its own list, which an older snapshot must not replace.
-            loop {
+            // Capped so recipes that keep changing cannot hold the join; a later reload covers them.
+            for _ in 0..MAX_STONECUTTER_SENDS {
                 let generation = server.recipe_manager.generation();
                 let dynamic_recipes = server.recipe_manager.get_dynamic_recipes();
                 if let Some(data) = java_client.stonecutter_recipes_packet(&dynamic_recipes) {
