@@ -1035,10 +1035,10 @@ mod tests {
             count: 2,
             components: &[],
         };
-        // item_stack is 3 for 1.21.2 and 5 for 26.3
+        // item_stack is 3 for 1.21.2 and 5 for 26.4
         for (version, id) in [
             (JavaMinecraftVersion::V_1_21_2, 3),
-            (JavaMinecraftVersion::V_26_3, 5),
+            (JavaMinecraftVersion::V_26_4, 5),
         ] {
             let mut bytes = Vec::new();
             write_result_slot_display(&mut bytes, &result, version).unwrap();
@@ -1100,7 +1100,7 @@ mod tests {
         ]
         .concat();
 
-        let version = JavaMinecraftVersion::V_26_3;
+        let version = JavaMinecraftVersion::V_26_4;
         let data = stonecutter_update_recipes_data(&recipes, version).unwrap();
         let vanilla = stonecutter_update_recipes_data(&[], version).unwrap();
         let mut count_prefix = vec![0u8];
@@ -1129,7 +1129,7 @@ mod tests {
                 count: 1,
             },
         });
-        for version in [JavaMinecraftVersion::V_1_21_2, JavaMinecraftVersion::V_26_3] {
+        for version in [JavaMinecraftVersion::V_1_21_2, JavaMinecraftVersion::V_26_4] {
             assert_eq!(
                 stonecutter_update_recipes_data(std::slice::from_ref(&unknown_tag), version)
                     .unwrap(),

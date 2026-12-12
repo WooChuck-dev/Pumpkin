@@ -792,6 +792,15 @@ impl JavaClient {
         Self::serialize_packet_for_version(packet, CURRENT_MC_VERSION)
     }
 
+    pub(crate) fn stonecutter_recipes_packet(
+        &self,
+        dynamic_recipes: &[DynamicRecipe],
+    ) -> Option<Bytes> {
+        let version = self.version.load();
+        let recipes = stonecutter_update_recipes_data(dynamic_recipes, version).ok()?;
+        self.serialize_packet(&CUpdateRecipes::new(&recipes)).ok()
+    }
+
     /// `false` when the packet was dropped instead (cancelled, closed, buffer full).
     pub fn try_send_packet<P: ClientPacket>(&self, packet: &P) -> bool {
         self.serialize_packet(packet)
