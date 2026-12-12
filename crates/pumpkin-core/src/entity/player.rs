@@ -7173,30 +7173,27 @@ impl Player {
             .store(current_id % 100 + 1, Ordering::Relaxed);
     }
 
-    /// Vanilla `ServerPlayer.openMenu`: a screen other than the player's own is closed before
-    /// another one replaces it, so its `on_closed` returns the items inside.
-    ///
-    /// Returns false when a screen is still open after the bounded closes, in which case the
-    /// caller must not open another one over it.
+    /// Close any replacement opened by a plugin, but stop if it keeps reopening screens.
     fn close_open_screen_handler(&self) -> bool {
-        let own: Arc<std::sync::Mutex<dyn ScreenHandler>> = self.player_screen_handler.clone();
-        // A close event can open another screen, which is closed as well. Bounded so a plugin
-        // that reopens a screen on every close cannot loop forever.
-        for _ in 0..MAX_SCREEN_CLOSES {
-            let current: Arc<std::sync::Mutex<dyn ScreenHandler>> = self
+        let own: SharedScreenHandler = self.player_screen_handler.clone();
+        let mut closed = 0;
+        loop {
+            let current = self
                 .current_screen_handler
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            // The screen whose `InventoryCloseEvent` is running must not be closed again.
             if Arc::ptr_eq(&current, &own)
                 || screen_handler_addr(&current) == self.closing_screen.load(Ordering::Relaxed)
             {
                 return true;
             }
+            if closed == MAX_SCREEN_CLOSES {
+                return false;
+            }
             self.close_handled_screen();
+            closed += 1;
         }
-        false
     }
 
     pub fn close_handled_screen(&self) {
@@ -7375,23 +7372,11 @@ impl Player {
             return None;
         }
 
-        if !self
-            .current_screen_handler
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_any()
-            .is::<PlayerScreenHandler>()
-        {
-            self.close_handled_screen();
+        if !self.close_open_screen_handler() {
+            return None;
         }
 
         let world = self.world();
-
-        // A plugin handler of the event above can let another screen (a stonecutter, a chest, ...)
-        // open in the meantime, and it must not be replaced without being closed.
-        self.close_open_screen_handler();
         self.increment_screen_handler_sync_id();
 
         if let Some(screen_handler) = screen_handler_factory.create_screen_handler(
@@ -7410,24 +7395,31 @@ impl Player {
                 (screen_handler_temp.sync_id(), window_type)
             };
 
-            if let Some(server) = world.server.upgrade()
+            let cancelled = if let Some(server) = world.server.upgrade()
                 && let Some(player_arc) = world.get_player_by_uuid(self.gameprofile.id)
             {
-                let mut event =
+                let event =
                     crate::plugin::api::events::inventory::inventory_open::InventoryOpenEvent::new(
                         world.clone(),
                         player_arc,
                         block_pos,
                         Some(window_type),
                     );
-                event = server.plugin_manager.fire_blocking(&server, event);
-                if event.cancelled {
-                    screen_handler
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .on_closed(self);
-                    return None;
-                }
+                server
+                    .plugin_manager
+                    .fire_blocking(&server, event)
+                    .cancelled
+            } else {
+                false
+            };
+
+            // The factory or InventoryOpenEvent may have opened another screen.
+            if cancelled || !self.close_open_screen_handler() {
+                screen_handler
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .on_closed(self);
+                return None;
             }
 
             let java_packet =
@@ -7584,6 +7576,10 @@ impl Player {
         title: &TextComponent,
     ) {
         if !self.close_open_screen_handler() {
+            screen_handler
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .on_closed(self);
             return;
         }
 
